@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <title>Ödeme · Rayla</title>
+    <link rel="stylesheet" href="/css/style.css">
+    <script src="/js/api.js"></script>
+</head>
+<body>
+<header id="nav"></header>
+
+<main>
+    <div class="page-title">
+        <h2>Ödeme</h2>
+        <p>Son adım! Ödemeyi tamamla, biletin PNR koduyla hemen oluşsun.</p>
+    </div>
+
+    <div class="two-columns">
+        <div class="panel">
+            <h3>Rezervasyon özeti</h3>
+            <div id="summary"></div>
+        </div>
+
+        <div class="panel" id="paymentPanel">
+            <div style="display:flex; justify-content:space-between; align-items:center">
+                <h3 style="margin:0">Kart bilgileri</h3>
+                <span>⏳ <span id="timer" class="timer"></span></span>
+            </div>
+
+            <!-- Girilen bilgilerle canlı güncellenen kart önizlemesi -->
+            <div class="credit-card" style="margin-top:18px">
+                <div class="chip"></div>
+                <div class="number" id="previewNumber">•••• •••• •••• ••••</div>
+                <div class="bottom">
+                    <span id="previewName">AD SOYAD</span>
+                    <span id="previewExpiry">AA/YY</span>
+                </div>
+            </div>
+
+            <form id="paymentForm">
+                <label>Kart Üzerindeki İsim <input type="text" name="cardHolderName" required></label>
+                <label>Kart Numarası <input type="text" name="cardNumber" pattern="\d{16}" maxlength="16"
+                                           placeholder="16 haneli" required></label>
+                <div class="form-row">
+                    <label>Son Kullanma <input type="text" name="expiryDate" pattern="\d{2}/\d{2}"
+                                               maxlength="5" placeholder="AA/YY" required></label>
+                    <label>CVV <input type="text" name="cvv" pattern="\d{3}" maxlength="3" placeholder="•••" required></label>
+                </div>
+                <button type="submit" class="primary-gradient full" id="payButton">Öde</button>
+            </form>
+            <p class="hint">🔒 Bu bir simülasyondur, gerçek para çekilmez. 0000 ile biten kart numaraları reddedilir.</p>
+            <p id="message" class="error"></p>
+        </div>
+
+        <div class="panel" id="resultPanel" hidden></div>
+    </div>
+</main>
+
+<script>
+    const reservationId = new URLSearchParams(window.location.search).get("id");
+    const form = document.getElementById("paymentForm");
+    const message = document.getElementById("message");
+    let timerInterval = null;
+
+    async function loadReservation() {
+        const reservation = await (await fetch("/api/reservations/" + reservationId)).json();
+
+        document.getElementById("summary").innerHTML = `
+            <p style="font-size:20px; font-weight:700; margin-top:0">
+                ${reservation.departureStationName} → ${reservation.arrivalStationName}
+            </p>
+            <div class="summary-row"><span>Tren</span><b>${reservation.trainName} (${reservation.trainNumber})</b></div>
+            <div class="summary-row"><span>Kalkış</span><b>${formatDateTime(reservation.departureTime)}</b></div>
+            <div class="summary-row"><span>Varış</span><b>${formatDateTime(reservation.arrivalTime)}</b></div>
+            <div class="summary-row"><span>Koltuk</span><b>${reservation.seatNumber}</b></div>
+            <div class="summary-row"><span>Yolcu</span><b>${reservation.passengerFirstName} ${reservation.passengerLastName}</b></div>
+            <div class="summary-total"><span>Toplam</span><strong>${formatPrice(reservation.price)}</strong></div>`;
+
+        document.getElementById("payButton").textContent = formatPrice(reservation.price) + " Öde";
+
+        if (reservation.status !== "PENDING_PAYMENT" || reservation.lockExpiresAt === null) {
+            showResult(reservation);
+            return;
+        }
+        startTimer(reservation.lockExpiresAt);
+    }
+
+    function startTimer(expiresAt) {
+        const end = new Date(expiresAt).getTime();
+        timerInterval = setInterval(() => {
+            const secondsLeft = Math.floor((end - Date.now()) / 1000);
+            if (secondsLeft <= 0) {
+                clearInterval(timerInterval);
+                document.getElementById("paymentPanel").hidden = true;
+                showMessage("⏰", "Süre doldu", "10 dakika içinde ödeme yapılmadığı için koltuk serbest bırakıldı.");
+                return;
+            }
+            const minutes = Math.floor(secondsLeft / 60);
+            const seconds = String(secondsLeft % 60).padStart(2, "0");
+            document.getElementById("timer").textContent = minutes + ":" + seconds;
+        }, 1000);
+    }
+
+    function showResult(reservation) {
+        clearInterval(timerInterval);
+        document.getElementById("paymentPanel").hidden = true;
+
+        if (reservation.status === "CONFIRMED") {
+            showMessage("🎉", "Ödeme başarılı, biletin hazır!",
+                `<p>PNR kodun</p><div class="pnr">${reservation.pnr}</div>
+                 <p><button onclick="location.href='/my-tickets.html'">Biletlerime git</button></p>`);
+        } else {
+            showMessage("😕", "Ödeme başarısız",
+                "Ödeme reddedildi ve koltuk serbest bırakıldı. Tekrar koltuk seçerek deneyebilirsin.");
+        }
+    }
+
+    function showMessage(icon, title, body) {
+        const panel = document.getElementById("resultPanel");
+        panel.hidden = false;
+        panel.innerHTML = `
+            <div class="result">
+                <div class="icon">${icon}</div>
+                <h3>${title}</h3>
+                <div>${body}</div>
+                <p><a href="/">Ana sayfaya dön</a></p>
+            </div>`;
+    }
+
+    // Kart önizlemesini yazdıkça güncelle
+    form.addEventListener("input", () => {
+        const number = form.elements.cardNumber.value.padEnd(16, "•");
+        document.getElementById("previewNumber").textContent = number.match(/.{1,4}/g).join(" ");
+        document.getElementById("previewName").textContent = form.elements.cardHolderName.value || "AD SOYAD";
+        document.getElementById("previewExpiry").textContent = form.elements.expiryDate.value || "AA/YY";
+    });
+
+    form.addEventListener("submit", async (event) => {
+        event.preventDefault();
+        const data = Object.fromEntries(new FormData(form));
+
+        try {
+            const reservation = await sendJson("/api/reservations/" + reservationId + "/pay", "POST", data);
+            showResult(reservation);
+        } catch (error) {
+            message.textContent = error.message;
+        }
+    });
+
+    requireUser().then(user => {
+        if (user !== null) {
+            loadReservation();
+        }
+    });
+</script>
+</body>
+</html>

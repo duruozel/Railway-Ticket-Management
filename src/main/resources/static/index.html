@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <title>Rayla · Tren Bileti</title>
+    <link rel="stylesheet" href="/css/style.css">
+    <script src="/js/api.js"></script>
+</head>
+<body>
+<header id="nav"></header>
+
+<main>
+    <!-- Admin görünümü -->
+    <section id="adminPanel" hidden>
+        <div class="page-title">
+            <h2 id="adminWelcome"></h2>
+            <p>Yönetim paneli: tren, istasyon, sefer, bilet ve yöneticileri buradan yönet.</p>
+        </div>
+        <div class="tiles">
+            <a class="tile" href="/trains.html">
+                <div class="icon indigo">🚆</div>
+                <strong>Trenler</strong>
+                <span>Tren ekle, düzenle, sil</span>
+            </a>
+            <a class="tile" href="/stations.html">
+                <div class="icon teal">🏢</div>
+                <strong>İstasyonlar</strong>
+                <span>İstasyonları yönet</span>
+            </a>
+            <a class="tile" href="/trips.html">
+                <div class="icon amber">🗓️</div>
+                <strong>Seferler</strong>
+                <span>Sefer aç, koltuklar otomatik</span>
+            </a>
+            <a class="tile" href="/reservations.html">
+                <div class="icon pink">🎫</div>
+                <strong>Rezervasyonlar</strong>
+                <span>Tüm biletleri gör ve yönet</span>
+            </a>
+            <a class="tile" href="/admins.html">
+                <div class="icon violet">🛡️</div>
+                <strong>Yöneticiler</strong>
+                <span>Yeni yönetici ekle</span>
+            </a>
+        </div>
+    </section>
+
+    <!-- Yolcu görünümü -->
+    <section id="passengerPanel" hidden>
+        <div class="hero">
+            <h2 id="welcome"></h2>
+            <p>Nereye gitmek istiyorsun? Seferini bul, koltuğunu seç, biletini al.</p>
+        </div>
+
+        <div class="panel search-card">
+            <form id="searchForm">
+                <div class="form-row">
+                    <label>Nereden <input type="text" name="from" list="stationList" placeholder="Şehir veya istasyon yaz" autocomplete="off" required></label>
+                    <button type="button" class="swap" onclick="swapStations()" title="Yer değiştir">⇄</button>
+                    <label>Nereye <input type="text" name="to" list="stationList" placeholder="Şehir veya istasyon yaz" autocomplete="off" required></label>
+                    <label>Tarih <input type="date" name="date" required></label>
+                    <button type="submit" class="primary-gradient">🔍 Sefer Ara</button>
+                </div>
+            </form>
+            <datalist id="stationList"></datalist>
+            <p id="message" class="error"></p>
+        </div>
+
+        <div id="results"></div>
+    </section>
+</main>
+
+<script>
+    const form = document.getElementById("searchForm");
+    const message = document.getElementById("message");
+
+    let stations = [];
+
+    // İstasyonları yazarken çıkan öneri listesine (datalist) doldurur
+    async function loadStations() {
+        const response = await fetch("/api/stations");
+        stations = await response.json();
+
+        let options = "";
+        for (const station of stations) {
+            options += `<option value="${station.name}">${station.city}</option>`;
+        }
+        document.getElementById("stationList").innerHTML = options;
+
+        // Varsayılan tarih: yarın. Geçmiş tarih seçilemesin.
+        const today = new Date().toISOString().substring(0, 10);
+        const tomorrow = new Date(Date.now() + 24 * 60 * 60 * 1000);
+        form.elements.date.min = today;
+        form.elements.date.value = tomorrow.toISOString().substring(0, 10);
+    }
+
+    // Kullanıcının yazdığı metni istasyona çevirir.
+    // Önce tam istasyon adına, olmazsa şehir adına bakar ("izmir" -> İzmir Basmane).
+    function findStation(text) {
+        const value = text.trim().toLocaleLowerCase("tr-TR");
+        const byName = stations.find(s => s.name.toLocaleLowerCase("tr-TR") === value);
+        if (byName !== undefined) {
+            return byName;
+        }
+        const byCity = stations.filter(s => s.city.toLocaleLowerCase("tr-TR") === value);
+        return byCity.length > 0 ? byCity[0] : null;
+    }
+
+    function swapStations() {
+        const from = form.elements.from.value;
+        form.elements.from.value = form.elements.to.value;
+        form.elements.to.value = from;
+    }
+
+    form.addEventListener("submit", async (event) => {
+        event.preventDefault();
+        message.textContent = "";
+
+        const from = findStation(form.elements.from.value);
+        const to = findStation(form.elements.to.value);
+        if (from === null || to === null) {
+            message.textContent = "Lütfen listeden geçerli bir istasyon seç.";
+            document.getElementById("results").innerHTML = "";
+            return;
+        }
+
+        const params = new URLSearchParams({ from: from.id, to: to.id, date: form.elements.date.value });
+        const response = await fetch("/api/trips/search?" + params);
+        const trips = await response.json();
+
+        const results = document.getElementById("results");
+        results.innerHTML = "";
+
+        if (trips.length === 0) {
+            results.innerHTML = `
+                <div class="panel empty">
+                    <div class="icon">🛤️</div>
+                    <p>Bu tarihte uygun sefer bulunamadı. Başka bir tarih dene.</p>
+                </div>`;
+            return;
+        }
+
+        for (const trip of trips) {
+            const action = trip.availableSeats > 0
+                ? `<button class="small" onclick="location.href='/seats.html?tripId=${trip.id}'">Koltuk Seç →</button>`
+                : `<span class="badge CANCELLED">Dolu</span>`;
+
+            results.innerHTML += `
+                <div class="trip-card">
+                    <div class="train">
+                        <strong>${trip.trainName}</strong>
+                        <span>${trip.trainNumber}</span><br>
+                        <span class="badge info">${trip.availableSeats} boş koltuk</span>
+                    </div>
+                    <div class="route">
+                        <div>
+                            <div class="time">${formatTime(trip.departureTime)}</div>
+                            <div class="station">${trip.departureStationName}</div>
+                        </div>
+                        <div class="line"></div>
+                        <div style="text-align:right">
+                            <div class="time">${formatTime(trip.arrivalTime)}${dayDifference(trip.departureTime, trip.arrivalTime)}</div>
+                            <div class="station">${trip.arrivalStationName}</div>
+                        </div>
+                    </div>
+                    <div class="price">
+                        <div class="amount">${formatPrice(trip.price)}</div>
+                        ${action}
+                    </div>
+                </div>`;
+        }
+    });
+
+    async function init() {
+        const user = await requireUser();
+        if (user === null) {
+            return;
+        }
+
+        if (user.role === "ADMIN") {
+            document.getElementById("adminWelcome").textContent = "Merhaba, " + user.firstName + " 👋";
+            document.getElementById("adminPanel").hidden = false;
+        } else {
+            document.getElementById("welcome").textContent = "Merhaba, " + user.firstName + " 👋";
+            document.getElementById("passengerPanel").hidden = false;
+            loadStations();
+        }
+    }
+
+    init();
+</script>
+</body>
+</html>

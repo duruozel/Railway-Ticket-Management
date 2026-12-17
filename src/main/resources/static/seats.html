@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <title>Koltuk Seçimi · Rayla</title>
+    <link rel="stylesheet" href="/css/style.css">
+    <script src="/js/api.js"></script>
+</head>
+<body>
+<header id="nav"></header>
+
+<main>
+    <div class="panel trip-summary">
+        <div>
+            <h2 id="tripTitle" style="margin:0"></h2>
+            <div class="meta" id="tripInfo"></div>
+        </div>
+        <a href="/">← Aramaya dön</a>
+    </div>
+
+    <div class="two-columns">
+        <div class="panel" style="flex: 0 0 auto">
+            <h3>Koltuğunu seç</h3>
+            <div class="legend">
+                <span><i style="background:#14b8a6"></i>Boş</span>
+                <span><i style="background:#e5e7eb"></i>Dolu</span>
+                <span><i style="background:#ec4899"></i>Senin seçimin</span>
+            </div>
+            <div class="train-car">
+                <div id="seatMap" class="seat-map"></div>
+            </div>
+            <p id="message" class="error"></p>
+        </div>
+
+        <div>
+            <div class="panel empty" id="placeholder">
+                <div class="icon">💺</div>
+                <p>Bir koltuk seç. Seçtiğin koltuk <strong>10 dakika</strong> boyunca senin için ayrılır.</p>
+            </div>
+
+            <div class="panel" id="passengerPanel" hidden>
+                <h3>Koltuk <span id="selectedSeat" class="badge info" style="font-size:15px"></span> · Yolcu bilgileri</h3>
+                <p>⏳ Koltuk senin için ayrıldı. Kalan süre: <span id="timer" class="timer"></span></p>
+                <form id="passengerForm">
+                    <div class="form-row">
+                        <label>Ad <input type="text" name="passengerFirstName" required></label>
+                        <label>Soyad <input type="text" name="passengerLastName" required></label>
+                    </div>
+                    <label>T.C. Kimlik No <input type="text" name="passengerIdentityNumber" pattern="\d{11}" maxlength="11" placeholder="11 haneli" required></label>
+                    <button type="submit" class="primary-gradient full">Ödemeye Geç →</button>
+                </form>
+                <p id="formMessage" class="error"></p>
+            </div>
+        </div>
+    </div>
+</main>
+
+<script>
+    const tripId = new URLSearchParams(window.location.search).get("tripId");
+    const message = document.getElementById("message");
+    let selectedSeatId = null;
+    let timerInterval = null;
+
+    async function loadTrip() {
+        const trip = await (await fetch("/api/trips/" + tripId)).json();
+        document.getElementById("tripTitle").textContent =
+            trip.departureStationName + " → " + trip.arrivalStationName;
+        document.getElementById("tripInfo").innerHTML = `
+            <span class="badge info">🚆 ${trip.trainName}</span>
+            <span class="badge info">📅 ${formatDateTime(trip.departureTime)} - ${formatTime(trip.arrivalTime)}</span>
+            <span class="badge info">💳 ${formatPrice(trip.price)}</span>`;
+    }
+
+    // Koltuk düzeni: 2 + koridor + 2
+    async function loadSeats() {
+        const seats = await (await fetch("/api/trips/" + tripId + "/seats")).json();
+        const map = document.getElementById("seatMap");
+        map.innerHTML = "";
+
+        seats.forEach((seat, index) => {
+            const cssClass = seat.status.toLowerCase();
+            const disabled = seat.status === "TAKEN" ? "disabled" : "";
+            map.innerHTML += `<button class="seat ${cssClass}" ${disabled}
+                onclick="selectSeat(${seat.id}, ${seat.seatNumber})">${seat.seatNumber}</button>`;
+
+            // Her 2 koltuktan sonra koridor boşluğu
+            if (index % 4 === 1) {
+                map.innerHTML += "<div></div>";
+            }
+        });
+    }
+
+    // Koltuğa tıklanınca 10 dakikalığına kilitlenir
+    async function selectSeat(seatId, seatNumber) {
+        message.textContent = "";
+        try {
+            const lock = await sendJson("/api/seats/" + seatId + "/lock", "POST");
+            selectedSeatId = seatId;
+            document.getElementById("selectedSeat").textContent = seatNumber;
+            document.getElementById("passengerPanel").hidden = false;
+            document.getElementById("placeholder").hidden = true;
+            startTimer(lock.lockExpiresAt);
+        } catch (error) {
+            message.textContent = error.message;
+        }
+        loadSeats();
+    }
+
+    // Kilidin bitmesine kalan süreyi geri sayar
+    function startTimer(expiresAt) {
+        clearInterval(timerInterval);
+        const end = new Date(expiresAt).getTime();
+
+        timerInterval = setInterval(() => {
+            const secondsLeft = Math.floor((end - Date.now()) / 1000);
+            if (secondsLeft <= 0) {
+                clearInterval(timerInterval);
+                document.getElementById("passengerPanel").hidden = true;
+                document.getElementById("placeholder").hidden = false;
+                message.textContent = "Süre doldu, koltuk serbest bırakıldı. Lütfen tekrar seç.";
+                loadSeats();
+                return;
+            }
+            const minutes = Math.floor(secondsLeft / 60);
+            const seconds = String(secondsLeft % 60).padStart(2, "0");
+            document.getElementById("timer").textContent = minutes + ":" + seconds;
+        }, 1000);
+    }
+
+    document.getElementById("passengerForm").addEventListener("submit", async (event) => {
+        event.preventDefault();
+        const data = Object.fromEntries(new FormData(event.target));
+        data.seatId = selectedSeatId;
+
+        try {
+            const reservation = await sendJson("/api/reservations", "POST", data);
+            window.location.href = "/payment.html?id=" + reservation.id;
+        } catch (error) {
+            document.getElementById("formMessage").textContent = error.message;
+        }
+    });
+
+    requireUser().then(user => {
+        if (user !== null) {
+            loadTrip();
+            loadSeats();
+        }
+    });
+</script>
+</body>
+</html>

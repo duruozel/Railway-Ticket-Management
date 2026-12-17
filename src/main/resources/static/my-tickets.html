@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <title>Biletlerim · Rayla</title>
+    <link rel="stylesheet" href="/css/style.css">
+    <script src="/js/api.js"></script>
+</head>
+<body>
+<header id="nav"></header>
+
+<main>
+    <div class="page-title">
+        <h2>Biletlerim</h2>
+        <p>Satın aldığın tüm biletler. Sefer saatinden önce iptal edebilirsin.</p>
+    </div>
+    <p id="message" class="error"></p>
+    <div class="search-bar">
+        <input type="search" id="searchText" class="grow" placeholder="🔍 PNR, şehir, istasyon veya yolcu adı ara">
+        <select id="searchStatus" style="width:200px; margin:0">
+            <option value="">Tüm biletler</option>
+            <option value="UPCOMING">Yaklaşan yolculuklar</option>
+            <option value="PAST">Geçmiş yolculuklar</option>
+            <option value="CANCELLED">İptal edilenler</option>
+        </select>
+    </div>
+    <div id="tickets"></div>
+</main>
+
+<script>
+    const message = document.getElementById("message");
+
+    let allTickets = [];
+
+    async function loadTickets() {
+        allTickets = await (await fetch("/api/reservations/my")).json();
+        renderTickets();
+    }
+
+    // Bilet bu filtreye uyuyor mu? (Yaklaşan / Geçmiş / İptal)
+    function matchesStatus(ticket, filter) {
+        const departed = new Date(ticket.departureTime) <= new Date();
+        if (filter === "UPCOMING") return ticket.status === "CONFIRMED" && !departed;
+        if (filter === "PAST") return ticket.status === "CONFIRMED" && departed;
+        if (filter === "CANCELLED") return ticket.status === "CANCELLED";
+        return true;
+    }
+
+    function renderTickets() {
+        const text = document.getElementById("searchText").value.trim().toLocaleLowerCase("tr-TR");
+        const filter = document.getElementById("searchStatus").value;
+
+        const tickets = allTickets.filter(t => {
+            const searchable = (t.pnr + " " + t.departureStationName + " " + t.arrivalStationName + " " +
+                t.passengerFirstName + " " + t.passengerLastName + " " + t.trainName).toLocaleLowerCase("tr-TR");
+            return (text === "" || searchable.includes(text)) && matchesStatus(t, filter);
+        });
+
+        const container = document.getElementById("tickets");
+        container.innerHTML = "";
+
+        if (allTickets.length > 0 && tickets.length === 0) {
+            container.innerHTML = `
+                <div class="panel empty">
+                    <div class="icon">🔍</div>
+                    <p>Aramana uygun bilet bulunamadı.</p>
+                </div>`;
+            return;
+        }
+
+        if (tickets.length === 0) {
+            container.innerHTML = `
+                <div class="panel empty">
+                    <div class="icon">🎫</div>
+                    <p>Henüz biletin yok. <a href="/">Hemen bir sefer ara</a></p>
+                </div>`;
+            return;
+        }
+
+        for (const ticket of tickets) {
+            // Sadece onaylanmış ve henüz kalkmamış biletler iptal edilebilir
+            const canCancel = ticket.status === "CONFIRMED" && new Date(ticket.departureTime) > new Date();
+            const button = canCancel
+                ? `<button class="small danger" onclick="cancelTicket(${ticket.id})">İptal Et</button>`
+                : "";
+            const cancelled = ticket.status === "CANCELLED" ? "cancelled" : "";
+
+            container.innerHTML += `
+                <div class="ticket ${cancelled}">
+                    <div class="main">
+                        <div class="top">
+                            <span class="route-text">${ticket.departureStationName} → ${ticket.arrivalStationName}</span>
+                            <span>${statusBadge(ticket.status)} ${button}</span>
+                        </div>
+                        <div class="details">
+                            <div><span>Kalkış</span><strong>${formatDateTime(ticket.departureTime)}</strong></div>
+                            <div><span>Varış</span><strong>${formatTime(ticket.arrivalTime)}</strong></div>
+                            <div><span>Tren</span><strong>${ticket.trainName}</strong></div>
+                            <div><span>Koltuk</span><strong>${ticket.seatNumber}</strong></div>
+                            <div><span>Yolcu</span><strong>${ticket.passengerFirstName} ${ticket.passengerLastName}</strong></div>
+                            <div><span>Tutar</span><strong>${formatPrice(ticket.price)}</strong></div>
+                        </div>
+                    </div>
+                    <div class="stub">
+                        <small>PNR</small>
+                        <div class="code">${ticket.pnr}</div>
+                    </div>
+                </div>`;
+        }
+    }
+
+    async function cancelTicket(id) {
+        if (!confirm("Bileti iptal etmek istediğine emin misin?")) {
+            return;
+        }
+        try {
+            await sendJson("/api/reservations/" + id + "/cancel", "POST");
+            loadTickets();
+        } catch (error) {
+            message.textContent = error.message;
+        }
+    }
+
+    document.getElementById("searchText").addEventListener("input", renderTickets);
+    document.getElementById("searchStatus").addEventListener("change", renderTickets);
+
+    requireUser().then(user => {
+        if (user !== null) {
+            loadTickets();
+        }
+    });
+</script>
+</body>
+</html>

@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <title>Sefer Yönetimi · Rayla</title>
+    <link rel="stylesheet" href="/css/style.css">
+    <script src="/js/api.js"></script>
+</head>
+<body>
+<header id="nav"></header>
+
+<main>
+    <div class="page-title">
+        <h2>Seferler</h2>
+        <p>Yeni sefer açtığında trenin tüm koltukları otomatik olarak satışa açılır.</p>
+    </div>
+
+    <div class="panel">
+        <h3 id="formTitle">Yeni Sefer Ekle</h3>
+        <form id="tripForm">
+            <input type="hidden" name="id">
+            <div class="form-row">
+                <label>Tren <select name="trainId" required></select></label>
+                <label>Kalkış İstasyonu <select name="departureStationId" required></select></label>
+                <label>Varış İstasyonu <select name="arrivalStationId" required></select></label>
+            </div>
+            <div class="form-row">
+                <label>Kalkış Zamanı <input type="datetime-local" name="departureTime" required></label>
+                <label>Varış Zamanı <input type="datetime-local" name="arrivalTime" required></label>
+                <label>Fiyat (₺) <input type="number" name="price" min="1" step="0.01" required></label>
+            </div>
+            <button type="submit" class="primary-gradient">Kaydet</button>
+            <button type="button" class="secondary" onclick="resetForm()">Temizle</button>
+        </form>
+        <p id="message" class="error"></p>
+    </div>
+
+    <div class="search-bar">
+        <input type="search" id="searchText" class="grow" placeholder="🔍 Tren, istasyon veya şehir ara (örn. Ankara, İzmir, YHT)">
+        <input type="date" id="searchDate" style="width:180px">
+        <label class="check"><input type="checkbox" id="hidePast" checked> Geçmiş seferleri gizle</label>
+        <span class="count" id="tripCount"></span>
+    </div>
+
+    <div class="table-card">
+    <table>
+        <thead>
+        <tr><th>Tren</th><th>Güzergah</th><th>Kalkış</th><th>Varış</th><th>Fiyat</th><th>Boş Koltuk</th><th></th></tr>
+        </thead>
+        <tbody id="tripTable"></tbody>
+    </table>
+    </div>
+</main>
+
+<script>
+    const API = "/api/admin/trips";
+    const form = document.getElementById("tripForm");
+    const message = document.getElementById("message");
+    let trips = [];
+
+    // Tren ve istasyon seçim listelerini doldurur
+    async function loadOptions() {
+        const trains = await (await fetch("/api/admin/trains")).json();
+        const stations = await (await fetch("/api/admin/stations")).json();
+
+        for (const train of trains) {
+            form.elements.trainId.innerHTML +=
+                `<option value="${train.id}">${train.name} (${train.number}) - ${train.seatCount} koltuk</option>`;
+        }
+        for (const station of stations) {
+            const option = `<option value="${station.id}">${station.name}</option>`;
+            form.elements.departureStationId.innerHTML += option;
+            form.elements.arrivalStationId.innerHTML += option;
+        }
+    }
+
+    async function loadTrips() {
+        trips = await (await fetch(API)).json();
+        renderTrips();
+    }
+
+    // Türkçe karakterlere uygun küçük harfe çevir (İ -> i, I -> ı)
+    function normalize(text) {
+        return text.toLocaleLowerCase("tr-TR");
+    }
+
+    // Arama kutusu ve tarihe göre seferleri süzüp tabloyu çizer
+    function renderTrips() {
+        const text = normalize(document.getElementById("searchText").value.trim());
+        const date = document.getElementById("searchDate").value; // "2026-12-19" veya ""
+        const hidePast = document.getElementById("hidePast").checked;
+        const now = new Date();
+
+        const filtered = trips.filter(trip => {
+            const searchable = normalize(trip.trainName + " " + trip.trainNumber + " " +
+                trip.departureStationName + " " + trip.arrivalStationName);
+            const matchesText = text === "" || searchable.includes(text);
+            const matchesDate = date === "" || trip.departureTime.startsWith(date);
+            const departed = new Date(trip.departureTime) <= now;
+            return matchesText && matchesDate && !(hidePast && departed);
+        });
+
+        document.getElementById("tripCount").textContent = filtered.length + " sefer";
+
+        // Satırları önce tek bir metinde topluyoruz, sonra tabloya bir kerede yazıyoruz (hızlı)
+        let rows = "";
+        for (const trip of filtered) {
+            rows += `
+                <tr>
+                    <td>${trip.trainName}</td>
+                    <td>${trip.departureStationName} → ${trip.arrivalStationName}</td>
+                    <td>${formatDateTime(trip.departureTime)}${departedBadge(trip)}</td>
+                    <td>${formatDateTime(trip.arrivalTime)}</td>
+                    <td>${formatPrice(trip.price)}</td>
+                    <td>${trip.availableSeats} / ${trip.totalSeats}</td>
+                    <td>
+                        <button class="small secondary" onclick="editTrip(${trip.id})">Düzenle</button>
+                        <button class="small danger" onclick="deleteTrip(${trip.id})">Sil</button>
+                    </td>
+                </tr>`;
+        }
+        if (filtered.length === 0) {
+            rows = `<tr><td colspan="7">Aramana uygun sefer bulunamadı.</td></tr>`;
+        }
+        document.getElementById("tripTable").innerHTML = rows;
+    }
+
+    // Kalkış saati geçmiş seferin yanına "Kalktı" etiketi koyar
+    function departedBadge(trip) {
+        return new Date(trip.departureTime) <= new Date()
+            ? ` <span class="badge CANCELLED">Kalktı</span>`
+            : "";
+    }
+
+    document.getElementById("searchText").addEventListener("input", renderTrips);
+    document.getElementById("hidePast").addEventListener("change", renderTrips);
+    document.getElementById("searchDate").addEventListener("input", renderTrips);
+
+    function editTrip(id) {
+        const trip = trips.find(t => t.id === id);
+        form.elements.id.value = trip.id;
+        form.elements.trainId.value = trip.trainId;
+        form.elements.trainId.disabled = true; // Seferin treni değiştirilemez
+        form.elements.departureStationId.value = trip.departureStationId;
+        form.elements.arrivalStationId.value = trip.arrivalStationId;
+        form.elements.departureTime.value = trip.departureTime.substring(0, 16);
+        form.elements.arrivalTime.value = trip.arrivalTime.substring(0, 16);
+        form.elements.price.value = trip.price;
+        document.getElementById("formTitle").textContent = "Seferi Düzenle";
+    }
+
+    async function deleteTrip(id) {
+        if (!confirm("Bu seferi silmek istediğine emin misin?")) {
+            return;
+        }
+        try {
+            await sendDelete(API + "/" + id);
+            loadTrips();
+        } catch (error) {
+            message.textContent = error.message;
+        }
+    }
+
+    function resetForm() {
+        form.reset();
+        form.elements.id.value = "";
+        form.elements.trainId.disabled = false;
+        message.textContent = "";
+        document.getElementById("formTitle").textContent = "Yeni Sefer Ekle";
+    }
+
+    form.addEventListener("submit", async (event) => {
+        event.preventDefault();
+
+        const data = {
+            trainId: Number(form.elements.trainId.value),
+            departureStationId: Number(form.elements.departureStationId.value),
+            arrivalStationId: Number(form.elements.arrivalStationId.value),
+            departureTime: form.elements.departureTime.value,
+            arrivalTime: form.elements.arrivalTime.value,
+            price: Number(form.elements.price.value)
+        };
+
+        try {
+            if (form.elements.id.value) {
+                await sendJson(API + "/" + form.elements.id.value, "PUT", data);
+            } else {
+                await sendJson(API, "POST", data);
+            }
+            resetForm();
+            loadTrips();
+        } catch (error) {
+            message.textContent = error.message;
+        }
+    });
+
+    requireAdmin().then(async user => {
+        if (user !== null) {
+            await loadOptions();
+            loadTrips();
+        }
+    });
+</script>
+</body>
+</html>

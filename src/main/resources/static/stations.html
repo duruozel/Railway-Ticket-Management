@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <title>İstasyon Yönetimi · Rayla</title>
+    <link rel="stylesheet" href="/css/style.css">
+    <script src="/js/api.js"></script>
+</head>
+<body>
+<header id="nav"></header>
+
+<main>
+    <div class="page-title">
+        <h2>İstasyonlar</h2>
+        <p>Seferlerde kullanılacak istasyonları yönet.</p>
+    </div>
+
+    <div class="panel">
+        <h3 id="formTitle">Yeni İstasyon Ekle</h3>
+        <form id="stationForm">
+            <input type="hidden" name="id">
+            <div class="form-row">
+                <label>İstasyon Adı <input type="text" name="name" required></label>
+                <label>Şehir <input type="text" name="city" required></label>
+            </div>
+            <button type="submit" class="primary-gradient">Kaydet</button>
+            <button type="button" class="secondary" onclick="resetForm()">Temizle</button>
+        </form>
+        <p id="message" class="error"></p>
+    </div>
+
+    <div class="table-card">
+    <table>
+        <thead>
+        <tr><th>Ad</th><th>Şehir</th><th></th></tr>
+        </thead>
+        <tbody id="stationTable"></tbody>
+    </table>
+    </div>
+</main>
+
+<script>
+    const API = "/api/admin/stations";
+    const form = document.getElementById("stationForm");
+    const message = document.getElementById("message");
+    let stations = [];
+
+    async function loadStations() {
+        const response = await fetch(API);
+        stations = await response.json();
+
+        const table = document.getElementById("stationTable");
+        table.innerHTML = "";
+
+        for (const station of stations) {
+            table.innerHTML += `
+                <tr>
+                    <td>${station.name}</td>
+                    <td>${station.city}</td>
+                    <td>
+                        <button class="small secondary" onclick="editStation(${station.id})">Düzenle</button>
+                        <button class="small danger" onclick="deleteStation(${station.id})">Sil</button>
+                    </td>
+                </tr>`;
+        }
+    }
+
+    function editStation(id) {
+        const station = stations.find(s => s.id === id);
+        form.elements.id.value = station.id;
+        form.elements.name.value = station.name;
+        form.elements.city.value = station.city;
+        document.getElementById("formTitle").textContent = "İstasyonu Düzenle";
+    }
+
+    async function deleteStation(id) {
+        if (!confirm("Bu istasyonu silmek istediğine emin misin?")) {
+            return;
+        }
+        try {
+            await sendDelete(API + "/" + id);
+            loadStations();
+        } catch (error) {
+            message.textContent = error.message;
+        }
+    }
+
+    function resetForm() {
+        form.reset();
+        form.elements.id.value = "";
+        message.textContent = "";
+        document.getElementById("formTitle").textContent = "Yeni İstasyon Ekle";
+    }
+
+    form.addEventListener("submit", async (event) => {
+        event.preventDefault();
+
+        const data = {
+            name: form.elements.name.value,
+            city: form.elements.city.value
+        };
+
+        try {
+            if (form.elements.id.value) {
+                await sendJson(API + "/" + form.elements.id.value, "PUT", data);
+            } else {
+                await sendJson(API, "POST", data);
+            }
+            resetForm();
+            loadStations();
+        } catch (error) {
+            message.textContent = error.message;
+        }
+    });
+
+    requireAdmin().then(user => {
+        if (user !== null) {
+            loadStations();
+        }
+    });
+</script>
+</body>
+</html>

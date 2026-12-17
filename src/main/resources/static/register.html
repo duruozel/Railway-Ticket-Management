@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <title>Kayıt Ol · Rayla</title>
+    <link rel="stylesheet" href="/css/style.css">
+</head>
+<body class="auth">
+<div class="auth-card">
+    <div class="logo">🎫</div>
+    <h2 class="brand-title">Rayla'ya katıl</h2>
+    <p class="subtitle">Birkaç saniyede hesabını oluştur, ilk biletini al.</p>
+
+    <form id="registerForm">
+        <div class="form-row">
+            <label>Ad <input type="text" name="firstName" required></label>
+            <label>Soyad <input type="text" name="lastName" required></label>
+        </div>
+        <label>E-posta <input type="email" name="email" placeholder="ornek@mail.com" required></label>
+        <label>Şifre <input type="password" name="password" minlength="6" placeholder="En az 6 karakter" required></label>
+        <button type="submit" class="primary-gradient full">Kayıt Ol</button>
+    </form>
+
+    <p id="message" class="error"></p>
+    <p class="switch">Zaten hesabın var mı? <a href="/login.html">Giriş yap</a></p>
+</div>
+
+<script>
+    const form = document.getElementById("registerForm");
+    const message = document.getElementById("message");
+
+    form.addEventListener("submit", async (event) => {
+        event.preventDefault();
+
+        // Form alanlarını { firstName: "...", lastName: "...", ... } nesnesine çevir
+        const data = Object.fromEntries(new FormData(form));
+
+        const response = await fetch("/api/auth/register", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(data)
+        });
+
+        if (response.ok) {
+            window.location.href = "/login.html?registered";
+        } else {
+            const error = await response.json();
+            message.textContent = error.message;
+        }
+    });
+</script>
+</body>
+</html>

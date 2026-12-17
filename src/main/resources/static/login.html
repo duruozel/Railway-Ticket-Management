@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <title>Giriş Yap · Rayla</title>
+    <link rel="stylesheet" href="/css/style.css">
+</head>
+<body class="auth">
+<div class="auth-card">
+    <div class="logo">🚄</div>
+    <h2 class="brand-title">Rayla</h2>
+    <p class="subtitle">Türkiye'yi raylarla keşfet. Giriş yap, yolculuğunu planla.</p>
+
+    <form id="loginForm">
+        <label>E-posta <input type="email" name="email" placeholder="ornek@mail.com" required></label>
+        <label>Şifre <input type="password" name="password" placeholder="••••••" required></label>
+        <button type="submit" class="primary-gradient full">Giriş Yap</button>
+    </form>
+
+    <p id="message"></p>
+    <p class="switch">Hesabın yok mu? <a href="/register.html">Kayıt ol</a></p>
+    <p class="switch">Biletin mi var? <a href="/pnr.html">PNR ile sorgula</a></p>
+</div>
+
+<script>
+    const form = document.getElementById("loginForm");
+    const message = document.getElementById("message");
+
+    if (new URLSearchParams(window.location.search).has("registered")) {
+        message.className = "success";
+        message.textContent = "Kayıt başarılı, şimdi giriş yapabilirsin.";
+    }
+
+    form.addEventListener("submit", async (event) => {
+        event.preventDefault();
+
+        // Spring Security girişi form formatında bekler (JSON değil)
+        const response = await fetch("/api/auth/login", {
+            method: "POST",
+            body: new URLSearchParams(new FormData(form))
+        });
+
+        if (response.ok) {
+            window.location.href = "/";
+        } else {
+            message.className = "error";
+            message.textContent = "E-posta veya şifre hatalı.";
+        }
+    });
+</script>
+</body>
+</html>

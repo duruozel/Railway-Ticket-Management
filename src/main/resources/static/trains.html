@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <title>Tren Yönetimi · Rayla</title>
+    <link rel="stylesheet" href="/css/style.css">
+    <script src="/js/api.js"></script>
+</head>
+<body>
+<header id="nav"></header>
+
+<main>
+    <div class="page-title">
+        <h2>Trenler</h2>
+        <p>Sistemdeki trenleri ekle, düzenle veya sil.</p>
+    </div>
+
+    <div class="panel">
+        <h3 id="formTitle">Yeni Tren Ekle</h3>
+        <form id="trainForm">
+            <input type="hidden" name="id">
+            <div class="form-row">
+                <label>Tren Adı <input type="text" name="name" required></label>
+                <label>Tren Numarası <input type="text" name="number" required></label>
+                <label>Koltuk Sayısı <input type="number" name="seatCount" min="1" required></label>
+            </div>
+            <button type="submit" class="primary-gradient">Kaydet</button>
+            <button type="button" class="secondary" onclick="resetForm()">Temizle</button>
+        </form>
+        <p id="message" class="error"></p>
+    </div>
+
+    <div class="table-card">
+    <table>
+        <thead>
+        <tr><th>Ad</th><th>Numara</th><th>Koltuk</th><th></th></tr>
+        </thead>
+        <tbody id="trainTable"></tbody>
+    </table>
+    </div>
+</main>
+
+<script>
+    const API = "/api/admin/trains";
+    const form = document.getElementById("trainForm");
+    const message = document.getElementById("message");
+    let trains = [];
+
+    // Tabloyu sunucudan gelen listeyle doldurur
+    async function loadTrains() {
+        const response = await fetch(API);
+        trains = await response.json();
+
+        const table = document.getElementById("trainTable");
+        table.innerHTML = "";
+
+        for (const train of trains) {
+            table.innerHTML += `
+                <tr>
+                    <td>${train.name}</td>
+                    <td>${train.number}</td>
+                    <td>${train.seatCount}</td>
+                    <td>
+                        <button class="small secondary" onclick="editTrain(${train.id})">Düzenle</button>
+                        <button class="small danger" onclick="deleteTrain(${train.id})">Sil</button>
+                    </td>
+                </tr>`;
+        }
+    }
+
+    // "Düzenle"ye basınca formu o trenin bilgileriyle doldurur
+    function editTrain(id) {
+        const train = trains.find(t => t.id === id);
+        form.elements.id.value = train.id;
+        form.elements.name.value = train.name;
+        form.elements.number.value = train.number;
+        form.elements.seatCount.value = train.seatCount;
+        document.getElementById("formTitle").textContent = "Treni Düzenle";
+    }
+
+    async function deleteTrain(id) {
+        if (!confirm("Bu treni silmek istediğine emin misin?")) {
+            return;
+        }
+        try {
+            await sendDelete(API + "/" + id);
+            loadTrains();
+        } catch (error) {
+            message.textContent = error.message;
+        }
+    }
+
+    function resetForm() {
+        form.reset();
+        form.elements.id.value = "";
+        message.textContent = "";
+        document.getElementById("formTitle").textContent = "Yeni Tren Ekle";
+    }
+
+    // Form gönderilince: id varsa güncelle (PUT), yoksa yeni ekle (POST)
+    form.addEventListener("submit", async (event) => {
+        event.preventDefault();
+
+        const data = {
+            name: form.elements.name.value,
+            number: form.elements.number.value,
+            seatCount: Number(form.elements.seatCount.value)
+        };
+
+        try {
+            if (form.elements.id.value) {
+                await sendJson(API + "/" + form.elements.id.value, "PUT", data);
+            } else {
+                await sendJson(API, "POST", data);
+            }
+            resetForm();
+            loadTrains();
+        } catch (error) {
+            message.textContent = error.message;
+        }
+    });
+
+    requireAdmin().then(user => {
+        if (user !== null) {
+            loadTrains();
+        }
+    });
+</script>
+</body>
+</html>

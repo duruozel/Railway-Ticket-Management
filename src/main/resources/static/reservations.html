@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <title>Tüm Rezervasyonlar · Rayla</title>
+    <link rel="stylesheet" href="/css/style.css">
+    <script src="/js/api.js"></script>
+</head>
+<body>
+<header id="nav"></header>
+
+<main>
+    <div class="page-title">
+        <h2>Rezervasyonlar ve Biletler</h2>
+        <p>Sistemdeki tüm onaylanmış ve iptal edilmiş biletler.</p>
+    </div>
+    <p id="message" class="error"></p>
+    <div class="search-bar">
+        <input type="search" id="searchText" class="grow" placeholder="🔍 PNR, yolcu adı, e-posta veya istasyon ara">
+        <select id="searchStatus" style="width:180px; margin:0">
+            <option value="">Tüm durumlar</option>
+            <option value="CONFIRMED">Onaylı</option>
+            <option value="CANCELLED">İptal</option>
+        </select>
+        <span class="count" id="reservationCount"></span>
+    </div>
+    <div class="table-card">
+    <table>
+        <thead>
+        <tr><th>PNR</th><th>Yolcu / Hesap</th><th>Güzergah</th><th>Kalkış</th><th>Koltuk</th><th>Tutar</th><th>Durum</th><th></th></tr>
+        </thead>
+        <tbody id="reservationTable"></tbody>
+    </table>
+    </div>
+</main>
+
+<script>
+    const message = document.getElementById("message");
+
+    let reservations = [];
+
+    async function loadReservations() {
+        reservations = await (await fetch("/api/admin/reservations")).json();
+        renderReservations();
+    }
+
+    function normalize(text) {
+        return text.toLocaleLowerCase("tr-TR");
+    }
+
+    // Arama kutusu ve durum seçimine göre biletleri süzüp tabloyu çizer
+    function renderReservations() {
+        const text = normalize(document.getElementById("searchText").value.trim());
+        const status = document.getElementById("searchStatus").value;
+
+        const filtered = reservations.filter(r => {
+            const searchable = normalize(r.pnr + " " + r.passengerFirstName + " " + r.passengerLastName + " " +
+                r.userEmail + " " + r.departureStationName + " " + r.arrivalStationName);
+            const matchesText = text === "" || searchable.includes(text);
+            const matchesStatus = status === "" || r.status === status;
+            return matchesText && matchesStatus;
+        });
+
+        document.getElementById("reservationCount").textContent = filtered.length + " bilet";
+
+        let rows = "";
+        for (const r of filtered) {
+            const button = r.status === "CONFIRMED"
+                ? `<button class="small danger" onclick="cancelReservation(${r.id})">İptal Et</button>`
+                : "";
+
+            rows += `
+                <tr>
+                    <td><strong style="letter-spacing:2px">${r.pnr}</strong></td>
+                    <td>${r.passengerFirstName} ${r.passengerLastName}<br>
+                        <small style="color:#6b7280">${r.userEmail}</small></td>
+                    <td>${r.departureStationName} → ${r.arrivalStationName}</td>
+                    <td>${formatDateTime(r.departureTime)}</td>
+                    <td>${r.seatNumber}</td>
+                    <td>${formatPrice(r.price)}</td>
+                    <td>${statusBadge(r.status)}</td>
+                    <td>${button}</td>
+                </tr>`;
+        }
+        if (filtered.length === 0) {
+            rows = reservations.length === 0
+                ? `<tr><td colspan="8">Henüz rezervasyon yok.</td></tr>`
+                : `<tr><td colspan="8">Aramana uygun bilet bulunamadı.</td></tr>`;
+        }
+        document.getElementById("reservationTable").innerHTML = rows;
+    }
+
+    document.getElementById("searchText").addEventListener("input", renderReservations);
+    document.getElementById("searchStatus").addEventListener("change", renderReservations);
+
+    async function cancelReservation(id) {
+        if (!confirm("Bu bileti iptal etmek istediğine emin misin?")) {
+            return;
+        }
+        try {
+            await sendJson("/api/admin/reservations/" + id + "/cancel", "POST");
+            loadReservations();
+        } catch (error) {
+            message.textContent = error.message;
+        }
+    }
+
+    requireAdmin().then(user => {
+        if (user !== null) {
+            loadReservations();
+        }
+    });
+</script>
+</body>
+</html>

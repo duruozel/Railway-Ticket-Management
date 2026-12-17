@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <title>PNR Sorgula · Rayla</title>
+    <link rel="stylesheet" href="/css/style.css">
+    <script src="/js/api.js"></script>
+</head>
+<body>
+<header id="nav"></header>
+
+<main style="max-width:860px">
+    <div class="page-title">
+        <h2>PNR ile Bilet Sorgula</h2>
+        <p>Biletindeki 6 haneli PNR kodu ve yolcunun soyadı ile biletini görüntüle. Giriş yapman gerekmez.</p>
+    </div>
+
+    <div class="panel">
+        <form id="lookupForm">
+            <div class="form-row">
+                <label>PNR Kodu
+                    <input type="text" name="pnr" maxlength="6" placeholder="Örn. K7M2QX" required
+                           style="text-transform:uppercase; letter-spacing:3px">
+                </label>
+                <label>Yolcu Soyadı <input type="text" name="lastName" placeholder="Örn. Yılmaz" required></label>
+            </div>
+            <button type="submit" class="primary-gradient">Sorgula</button>
+        </form>
+        <p id="message" class="error"></p>
+    </div>
+
+    <div id="result"></div>
+</main>
+
+<script>
+    const form = document.getElementById("lookupForm");
+    const message = document.getElementById("message");
+    const result = document.getElementById("result");
+
+    form.addEventListener("submit", async (event) => {
+        event.preventDefault();
+        message.textContent = "";
+        result.innerHTML = "";
+
+        const params = new URLSearchParams({
+            pnr: form.elements.pnr.value,
+            lastName: form.elements.lastName.value
+        });
+        const response = await fetch("/api/tickets/lookup?" + params);
+        const data = await response.json();
+
+        if (!response.ok) {
+            message.textContent = data.message;
+            return;
+        }
+
+        const cancelled = data.status === "CANCELLED" ? "cancelled" : "";
+        result.innerHTML = `
+            <div class="ticket ${cancelled}">
+                <div class="main">
+                    <div class="top">
+                        <span class="route-text">${data.departureStationName} → ${data.arrivalStationName}</span>
+                        <span>${statusBadge(data.status)}</span>
+                    </div>
+                    <div class="details">
+                        <div><span>Kalkış</span><strong>${formatDateTime(data.departureTime)}</strong></div>
+                        <div><span>Varış</span><strong>${formatTime(data.arrivalTime)}${dayDifference(data.departureTime, data.arrivalTime)}</strong></div>
+                        <div><span>Tren</span><strong>${data.trainName} · ${data.trainNumber}</strong></div>
+                        <div><span>Koltuk</span><strong>${data.seatNumber}</strong></div>
+                        <div><span>Yolcu</span><strong>${data.passengerFirstName} ${data.passengerLastName}</strong></div>
+                        <div><span>Tutar</span><strong>${formatPrice(data.price)}</strong></div>
+                    </div>
+                </div>
+                <div class="stub">
+                    <small>PNR</small>
+                    <div class="code">${data.pnr}</div>
+                </div>
+            </div>`;
+    });
+
+    // Bu sayfa giriş yapmadan da açılır: giriş varsa normal menü, yoksa sade bir üst bar göster
+    getCurrentUser().then(user => {
+        if (user !== null) {
+            renderNav(user);
+        } else {
+            renderGuestNav();
+        }
+    });
+</script>
+</body>
+</html>

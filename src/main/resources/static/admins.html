@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <title>Yöneticiler · Rayla</title>
+    <link rel="stylesheet" href="/css/style.css">
+    <script src="/js/api.js"></script>
+</head>
+<body>
+<header id="nav"></header>
+
+<main>
+    <div class="page-title">
+        <h2>Yöneticiler</h2>
+        <p>Sisteme yeni yönetici ekle. Her yönetici kendi hesabıyla giriş yapar.</p>
+    </div>
+
+    <div class="panel">
+        <h3>Yeni Yönetici Ekle</h3>
+        <form id="adminForm">
+            <div class="form-row">
+                <label>Ad <input type="text" name="firstName" required></label>
+                <label>Soyad <input type="text" name="lastName" required></label>
+            </div>
+            <div class="form-row">
+                <label>E-posta <input type="email" name="email" required></label>
+                <label>Şifre <input type="password" name="password" minlength="6" required></label>
+            </div>
+            <button type="submit" class="primary-gradient">Yönetici Ekle</button>
+        </form>
+        <p id="message" class="error"></p>
+        <p id="success" class="success"></p>
+    </div>
+
+    <div class="table-card">
+    <table>
+        <thead>
+        <tr><th>Yönetici</th><th style="text-align:left">E-posta</th></tr>
+        </thead>
+        <tbody id="adminTable"></tbody>
+    </table>
+    </div>
+</main>
+
+<script>
+    const API = "/api/admin/admins";
+    const form = document.getElementById("adminForm");
+    const message = document.getElementById("message");
+    const success = document.getElementById("success");
+    let currentUser = null;
+
+    async function loadAdmins() {
+        const response = await fetch(API);
+        const admins = await response.json();
+
+        const table = document.getElementById("adminTable");
+        table.innerHTML = "";
+
+        for (const admin of admins) {
+            const initials = admin.firstName.charAt(0) + admin.lastName.charAt(0);
+            const me = admin.id === currentUser.id ? ` <span class="badge info">Sen</span>` : "";
+            table.innerHTML += `
+                <tr>
+                    <td>
+                        <span class="avatar" style="display:inline-flex; margin-right:10px">${initials}</span>
+                        <strong>${admin.firstName} ${admin.lastName}</strong>${me}
+                    </td>
+                    <td style="text-align:left">${admin.email}</td>
+                </tr>`;
+        }
+    }
+
+    form.addEventListener("submit", async (event) => {
+        event.preventDefault();
+        message.textContent = "";
+        success.textContent = "";
+
+        const data = {
+            firstName: form.elements.firstName.value,
+            lastName: form.elements.lastName.value,
+            email: form.elements.email.value,
+            password: form.elements.password.value
+        };
+
+        try {
+            const admin = await sendJson(API, "POST", data);
+            success.textContent = admin.firstName + " " + admin.lastName + " yönetici olarak eklendi.";
+            form.reset();
+            loadAdmins();
+        } catch (error) {
+            message.textContent = error.message;
+        }
+    });
+
+    requireAdmin().then(user => {
+        if (user !== null) {
+            currentUser = user;
+            loadAdmins();
+        }
+    });
+</script>
+</body>
+</html>
