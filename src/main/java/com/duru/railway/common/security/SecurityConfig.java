@@ -19,7 +19,7 @@ public class SecurityConfig {
                 // Hangi adrese kim erişebilir?
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers("/", "/*.html", "/css/**", "/js/**").permitAll()
-                        .requestMatchers("/swagger-ui.html", "/swagger-ui/**", "/v3/api-docs/**").permitAll()
+                        .requestMatchers("/swagger", "/swagger-ui.html", "/swagger-ui/**", "/v3/api-docs/**").permitAll()
                         .requestMatchers("/api/auth/register", "/api/auth/login").permitAll()
                         .requestMatchers("/api/tickets/lookup").permitAll()
                         // Spring hata cevaplarını /error adresinden üretir; açık olmazsa 400 hatası 401 görünür
